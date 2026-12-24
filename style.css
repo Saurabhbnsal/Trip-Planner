@@ -138,3 +138,7 @@ h1 { overflow-wrap: anywhere; }
 .next .bar i { background: #f0702c; }
 .wide { width: 100%; margin-bottom: 28px; }
 .under { margin-top: 8px; }
+.wide-btn { width: 100%; background: var(--sheet); border-color: var(--line); color: var(--act); }
+.lead + section { margin-top: 16px; }
+#answer { min-height: 104px; }
+.verdict { font-size: 24px; font-weight: 700; line-height: 1.2; }

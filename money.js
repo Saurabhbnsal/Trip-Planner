@@ -42,3 +42,22 @@ export function splitBudget(total) {
   cats.Other = total - Object.values(cats).reduce((a, b) => a + b, 0);
   return cats;
 }
+
+// What buying something for x today does to the rest of the trip. s comes from sums().
+export function afford(s, x) {
+  const left = s.left - x;
+  if (left < 0) return { verdict: 'no', short: -left };
+  if (s.phase === 'during' && x <= s.safe) return { verdict: 'yes', today: s.safe - x };
+  const days = s.phase === 'during' ? s.daysLeft - 1 : s.daysLeft;
+  return { verdict: 'stretch', from: s.share, to: days ? left / days : 0, days, left };
+}
+
+// Where the pot ends up if the remaining days cost the same as the finished ones.
+// Null until one full day of the trip is done. Bookings and money still due are already in s.left.
+export function forecast(trip, s, today) {
+  const done = s.total - s.daysLeft;
+  if (s.phase !== 'during' || done < 1) return null;
+  const pace = tripDays(trip).slice(0, done).reduce((n, d) => n + (s.byDay[d] || 0), 0) / done;
+  const toCome = Math.max(pace - s.todaySpent, 0) + pace * (s.daysLeft - 1);
+  return { pace, done, left: s.left - toCome };
+}

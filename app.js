@@ -1,5 +1,5 @@
 import { openStore, synced } from './store.js';
-import { sums, tripDays, isoLocal, daysBetween, splitBudget } from './money.js';
+import { sums, tripDays, isoLocal, daysBetween, splitBudget, afford, forecast } from './money.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -113,6 +113,7 @@ const views = {
       during: [s.safe < 0 ? 'Over today’s share by' : 'Safe to spend today', Math.abs(s.safe), `Day ${s.total - s.daysLeft + 1} of ${s.total}`],
       after: [s.left < 0 ? 'Over budget by' : 'Left in the pot', Math.abs(s.left), 'Trip finished'],
     }[s.phase];
+    const f = forecast(trip, s, today);
     const focus = s.phase === 'before' ? trip.start : today;
     const plans = of('plan').filter((p) => p.date === focus).sort(byTime);
     const active = of('booking').filter((b) => b.date <= focus && (b.until || b.date) >= focus);
@@ -123,6 +124,8 @@ const views = {
       <p>${s.phase === 'during' ? `${rs(s.todaySpent)} spent today. ` : ''}${rs(s.left)} left of ${rs(trip.budget)}${s.due ? `, after ${rs(s.due)} still due` : ''}</p>
       ${strip(s)}
     </section>
+    ${s.phase === 'after' ? '' : '<section><button class="second wide-btn" data-afford>Can we afford it?</button></section>'}
+    ${f ? `<section><h3>At this pace</h3><p>You’ll finish <b class="${f.left < 0 ? 'late' : ''}">${rs(Math.abs(f.left))} ${f.left < 0 ? 'over' : 'under'} budget</b>.</p><p class="muted">Based on ${rs(f.pace)} a day over ${f.done} full day${f.done === 1 ? '' : 's'}. Bookings are counted separately.</p></section>` : ''}
     ${s.phase === 'after' ? '' : `<section><h3>${s.phase === 'before' ? 'First day, ' : ''}${nice(focus)}</h3>
       ${plans.length ? `<ul class="rows">${plans.map(planRow).join('')}</ul>` : '<p class="empty">Nothing planned for this day yet.</p>'}</section>`}
     ${active.length && s.phase !== 'after' ? `<section><h3>Bookings for this day</h3><ul class="rows">${active.map(bookRow).join('')}</ul></section>` : ''}
@@ -227,9 +230,34 @@ function openSheet(title, body, onSave, onDelete, kind = '') {
   d.showModal();
 }
 
-function edit(type, item) {
+function canAfford() {
   const tid = state.tripId;
-  const { id, ...old } = item || {};
+  openSheet('Can we afford it?', field('Price (₹)', 'amount', 'number', '', `${money} required`) + catPick('Shopping') + '<div id="answer" aria-live="polite"></div>', (v) => {
+    const amount = Number(v.amount) || 0;
+    if (amount <= 0) return 'Enter a price above zero.';
+    if (tid === state.tripId) setTimeout(() => edit('expense', null, { amount, cat: v.cat }));
+  }, null, 'adding');
+  const f = $('#sheet form');
+  $('.acts .main', f).textContent = 'Add as expense';
+  f.oninput = () => {
+    const x = Number(f.elements.amount.value) || 0, cat = f.elements.cat.value;
+    if (x <= 0) { $('#answer').innerHTML = ''; return; }
+    const s = sums(state.trip, state.items, isoLocal()), a = afford(s, x);
+    const c = s.byCat[cat], room = (state.trip.cats[cat] || 0) - c.spent - c.due - x;
+    const [head, text] = {
+      yes: ['Yes', `It fits in today’s share, with ${rs(a.today)} left for today.`],
+      stretch: ['Yes, but it’s a stretch', a.days ? `${s.phase === 'during' ? 'The other' : 'Your'} ${a.days} day${a.days === 1 ? '' : 's'} would get ${rs(a.to)} a day instead of ${rs(a.from)}.` : `It’s the last day, and ${rs(a.left)} would be left in the pot.`],
+      no: ['No', `It would take the trip ${rs(a.short)} over budget.`],
+    }[a.verdict];
+    // Before the trip there is no share for today, so a small dip is a plain yes.
+    const easy = a.verdict === 'stretch' && s.phase === 'before' && a.to >= a.from * 0.9;
+    $('#answer').innerHTML = `<p class="verdict ${a.verdict === 'no' ? 'late' : ''}">${easy ? 'Yes' : head}</p><p>${text}</p><p class="muted">${esc(cat)}: ${room < 0 ? `${rs(-room)} over its budget` : `${rs(room)} left in its budget`}.</p>`;
+  };
+}
+
+function edit(type, item, preset) {
+  const tid = state.tripId;
+  const { id, ...old } = item || preset || {};
   openSheet(`${item ? 'Edit' : 'Add'} ${NAMES[type]}`, forms[type](old), (v) => {
     for (const k in v) v[k] = v[k].trim();
     if ('amount' in v) v.amount = Number(v.amount) || 0;
@@ -308,6 +336,7 @@ document.addEventListener('click', async (e) => {
   else if (d.day) { state.day = d.day; state.tab = 'plan'; render(); }
   else if (d.edit) { const i = state.items.find((x) => x.id === d.edit); if (i) edit(i.type, i); }
   else if ('budget' in d) editBudget();
+  else if ('afford' in d) canAfford();
   else if (d.trip) { location.hash = `#/trip/${encodeURIComponent(d.trip)}`; }
   else if ('home' in d) location.hash = '';
   else if ('newtrip' in d) newTrip();
