@@ -34,3 +34,11 @@ export function sums(trip, items, today) {
   const share = !daysLeft ? 0 : phase === 'during' ? (left + todaySpent) / daysLeft : left / daysLeft;
   return { spent, due, left, byCat, byDay, phase, daysLeft, total, todaySpent, share, safe: phase === 'during' ? share - todaySpent : share };
 }
+
+// A starting split, by the same shares as the first trip. "Other" takes the rounding.
+export function splitBudget(total) {
+  const parts = { Travel: 55, Stay: 40, Food: 20, Activities: 20, Shopping: 10 };
+  const cats = Object.fromEntries(Object.entries(parts).map(([c, p]) => [c, Math.floor((total * p) / 15000) * 100]));
+  cats.Other = total - Object.values(cats).reduce((a, b) => a + b, 0);
+  return cats;
+}

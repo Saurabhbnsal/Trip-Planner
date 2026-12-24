@@ -95,7 +95,7 @@ dialog { overscroll-behavior: contain; border: 0; padding: 0; width: min(100%, 5
 dialog::backdrop { background: #140e24a6; }
 form { padding: 20px 16px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 form label { font-size: 15px; color: var(--soft); display: block; min-width: 0; }
-form input:not([type=radio]) { display: block; width: 100%; min-width: 0; min-height: 48px; margin-top: 4px; padding: 0 12px; font-size: 17px; color: var(--ink); background: var(--snow); border: 1px solid var(--line); border-radius: 10px; -webkit-appearance: none; appearance: none; }
+form select, form input:not([type=radio]) { display: block; width: 100%; min-width: 0; min-height: 48px; margin-top: 4px; padding: 0 12px; font-size: 17px; color: var(--ink); background: var(--snow); border: 1px solid var(--line); border-radius: 10px; -webkit-appearance: none; appearance: none; }
 form.adding > label > input[name=amount], form > label:first-of-type > input[name=amount] { font-size: 34px; font-weight: 700; min-height: 64px; }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 12px; align-items: end; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
@@ -119,3 +119,22 @@ details .two, details > label { margin-top: 10px; }
 #toast { position: fixed; left: 50%; translate: -50%; bottom: calc(80px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--snow); border-radius: 12px; padding: 0 16px; min-height: 48px; display: flex; align-items: center; gap: 16px; }
 #toast button { font-weight: 700; text-decoration: underline; min-height: 48px; }
 main { min-height: calc(100dvh - 180px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); touch-action: pan-y; }
+
+/* Home */
+header > div { flex: 1; min-width: 0; }
+h1 { overflow-wrap: anywhere; }
+.back { width: 44px; height: 44px; margin-left: -10px; padding: 0; display: grid; place-items: center; }
+.trips { display: grid; gap: 12px; margin-top: 10px; }
+.trip { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; text-align: left; background: var(--sheet); border-radius: 16px; padding: 14px 16px; }
+.trip:active { opacity: .7; }
+.trip b { grid-area: 1 / 1; font-size: 20px; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
+.trip .tag { grid-area: 1 / 2; font-size: 15px; color: var(--soft); white-space: nowrap; }
+.trip small, .trip .bar { grid-column: 1 / -1; }
+.trip .bar { margin: 10px 0 4px; }
+.next { background: var(--crocus); color: #fff; padding: 20px 16px; }
+.next b { font-size: 32px; font-weight: 700; }
+.next small, .trip.next .tag { color: #ddd5f2; }
+.next .bar { background: #ffffff26; }
+.next .bar i { background: #f0702c; }
+.wide { width: 100%; margin-bottom: 28px; }
+.under { margin-top: 8px; }

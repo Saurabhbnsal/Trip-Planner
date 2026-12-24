@@ -8,7 +8,7 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.token.email in ['first@example.com', 'second@example.com'];
     }
-    match /trips/kashmir {
+    match /trips/{trip} {
       allow read, write: if isUs();
       match /items/{id} {
         allow read, write: if isUs();

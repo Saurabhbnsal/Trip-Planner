@@ -1,5 +1,5 @@
-import { openStore, synced, defaults } from './store.js';
-import { sums, tripDays, isoLocal, daysBetween } from './money.js';
+import { openStore, synced } from './store.js';
+import { sums, tripDays, isoLocal, daysBetween, splitBudget } from './money.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -17,6 +17,7 @@ const ICONS = {
   plan: '<path d="M12 21s7-6 7-11.5a7 7 0 0 0-14 0C5 15 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   bookings: '<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4zM14 6v2.5M14 11v2M14 15.5V18"/>',
   lists: '<path d="m4 7 1.5 1.5L8 5.5M4 16l1.5 1.5L8 14.500M12 7h8M12 16h8"/>',
+  back: '<path d="m15 5-7 7 7 7"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
   Travel: '<path d="M4 16v-4l2-6h12l2 6v4zM4 12h16M6 16v2.500M18 16v2.500"/>',
   Stay: '<path d="M4 19V6M4 16h16v3M20 16v-3a3 3 0 0 0-3-3h-6v6"/><circle cx="7.5" cy="12" r="1.500"/>',
@@ -28,11 +29,19 @@ const ICONS = {
 const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ICONS.Other}</svg>`;
 const badge = (c) => `<span class="badge">${icon(c)}</span>`;
 
-const state = { user: undefined, trip: defaults, items: [], tab: 'today', day: null, waiting: false, error: '' };
+// trips is null until the list has loaded. trip and items are the open trip's, set in render().
+const state = { user: undefined, trips: null, itemsBy: {}, tripId: null, trip: null, items: [], limited: false, tab: 'today', day: null, waiting: false, error: '' };
 let store;
+const openId = () => decodeURIComponent(location.hash.match(/^#\/trip\/(.+)$/)?.[1] || '');
+const put = (id, v, t = state.tripId) => store.put(t, id, v);
 
 const TABS = { today: 'Today', money: 'Money', plan: 'Plan', bookings: 'Bookings', lists: 'Lists' };
 const ADD = { today: ['expense', 'Add expense'], money: ['expense', 'Add expense'], plan: ['plan', 'Add plan'], bookings: ['booking', 'Add booking'], lists: ['task', 'Add item'] };
+const BASICS = [
+  ['pack', 'Photo IDs'], ['pack', 'Chargers and power bank'], ['pack', 'Regular medicines and a basic kit'], ['pack', 'Toiletries'],
+  ['pack', 'Clothes for each day'], ['pack', 'Comfortable shoes'], ['todo', 'Check the weather before packing'],
+  ['todo', 'Download offline maps'], ['todo', 'Do web check-in'], ['todo', 'Lock up at home: gas, water, switches'],
+];
 const STARTER = [
   ['pack', 'Thermal innerwear, 2–3 sets each'], ['pack', 'Heavy down jackets'], ['pack', 'Waterproof gloves'],
   ['pack', 'Woollen caps and mufflers'], ['pack', 'Thick woollen socks'], ['pack', 'Waterproof shoes with good grip'],
@@ -63,6 +72,38 @@ function bookRow(b) {
   return `<li class="row"><button class="body" data-edit="${esc(b.id)}">${badge(b.cat)}<span class="what">${esc(b.title)}<small>${b.until ? `${short(b.date)} to ${short(b.until)}` : nice(b.date)}${b.time ? `, ${time12(b.time)}` : ''}</small>${b.ref ? `<small>Ref ${esc(b.ref)}</small>` : ''}</span><span class="amt">${rs(b.amount)}<small class="${rest > 0 ? 'late' : ''}">${rest > 0 ? `${rs(rest)} due` : 'Paid'}</small></span></button>${mapBtn(b.place)}</li>`;
 }
 
+function recap(s) {
+  const top = of('expense').sort((a, b) => b.amount - a.amount).slice(0, 3);
+  const cats = Object.entries(s.byCat).map(([c, v]) => [c, v.spent + v.due]).filter(([, t]) => t).sort((a, b) => b[1] - a[1]);
+  if (!cats.length) return '';
+  const all = s.spent + s.due;
+  return `<section><h3>Where it went</h3><ul class="cats">${cats.map(([c, t]) => `<li>${badge(c)}<span>${esc(c)}</span><span class="muted">${rs(t)}, ${Math.round(t / all * 100)}%</span><div class="bar"><i style="width:${t / all * 100}%"></i></div></li>`).join('')}</ul>
+    <p class="muted under">${rs(all / s.total)} a day over ${s.total} days</p></section>
+    ${top.length ? `<section><h3>Biggest expenses</h3><ul class="rows">${top.map((e) => `<li class="row"><button class="body" data-edit="${esc(e.id)}">${badge(e.cat)}<span class="what">${esc(e.note || e.cat)}<small>${nice(e.date)}</small></span><span class="amt">${rs(e.amount)}</span></button></li>`).join('')}</ul></section>` : ''}`;
+}
+
+const range = (t) => `${short(t.start)} to ${fmt(t.end, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+function home() {
+  const today = isoLocal();
+  const all = Object.entries(state.trips).map(([id, t]) => ({ id, t, s: sums(t, state.itemsBy[id] || [], today) }));
+  const next = all.filter((x) => x.s.phase !== 'after').sort((a, b) => a.t.start.localeCompare(b.t.start));
+  const past = all.filter((x) => x.s.phase === 'after').sort((a, b) => b.t.start.localeCompare(a.t.start));
+  const when = ({ t, s }) => {
+    const n = daysBetween(today, t.start);
+    return s.phase === 'during' ? `Day ${s.total - s.daysLeft + 1} of ${s.total}` : s.phase === 'before' ? (n === 1 ? 'Tomorrow' : `In ${n} days`) : `${s.total} day${s.total === 1 ? '' : 's'}`;
+  };
+  const card = (x, big) => {
+    const used = x.s.spent + x.s.due;
+    return `<li><button class="trip ${big ? 'next' : ''}" data-trip="${esc(x.id)}"><span class="tag">${when(x)}</span><b>${esc(x.t.name)}</b><small>${range(x.t)}</small><span class="bar"><i class="${used > x.t.budget ? 'over' : ''}" style="width:${x.t.budget ? Math.min(used / x.t.budget * 100, 100) : 0}%"></i></span><small>${rs(used)} ${x.s.phase === 'after' ? 'spent' : 'spent or booked'} of ${rs(x.t.budget)}</small></button></li>`;
+  };
+  const days = past.reduce((n, x) => n + x.s.total, 0), money = past.reduce((n, x) => n + x.s.spent + x.s.due, 0);
+  return `${state.limited ? '<p class="alert">To add more trips, publish the updated Firestore rules, then reopen the app.</p>' : ''}
+    ${next.length ? `<section><h2>Coming up</h2><ul class="trips">${next.map((x, i) => card(x, i === 0)).join('')}</ul></section>` : ''}
+    ${!all.length ? '<section><h2>No trips yet</h2><p class="empty">Add one to start its budget, plan and lists.</p></section>' : ''}
+    ${state.limited ? '' : '<button class="main wide" data-newtrip>New trip</button>'}
+    ${past.length ? `<section class="past"><h2>Past trips</h2><p class="muted">${past.length} trip${past.length === 1 ? '' : 's'}, ${days} days, ${rs(money)} spent</p><ul class="trips">${past.map((x) => card(x)).join('')}</ul></section>` : ''}`;
+}
+
 const views = {
   today(s) {
     const today = isoLocal(), { trip } = state;
@@ -85,6 +126,7 @@ const views = {
     ${s.phase === 'after' ? '' : `<section><h3>${s.phase === 'before' ? 'First day, ' : ''}${nice(focus)}</h3>
       ${plans.length ? `<ul class="rows">${plans.map(planRow).join('')}</ul>` : '<p class="empty">Nothing planned for this day yet.</p>'}</section>`}
     ${active.length && s.phase !== 'after' ? `<section><h3>Bookings for this day</h3><ul class="rows">${active.map(bookRow).join('')}</ul></section>` : ''}
+    ${s.phase === 'after' ? recap(s) : ''}
     ${dues.length ? `<section><h3>Still to pay</h3><ul class="rows">${dues.map((b) => `<li class="row"><button class="body" data-edit="${esc(b.id)}">${badge(b.cat)}<span class="what">${esc(b.title)}<small class="${b.dueOn && b.dueOn < today ? 'late' : ''}">${b.dueOn ? `Due ${nice(b.dueOn)}` : 'No due date'}</small></span><span class="amt">${rs(b.amount - b.paid)}</span></button></li>`).join('')}</ul></section>` : ''}`;
   },
   money(s) {
@@ -94,7 +136,7 @@ const views = {
     const pct = (n) => (trip.budget ? (n / trip.budget) * 100 : 0);
     const used = Math.min(pct(s.spent), 100), held = Math.min(pct(s.due), 100 - used);
     return `
-    <section><div class="head"><h2>${rs(s.spent)} spent</h2><button class="link" data-budget>Edit budget</button></div>
+    <section><div class="head"><h2>${rs(s.spent)} spent</h2><button class="link" data-budget>Edit trip</button></div>
       <div class="bar big"><i style="width:${used}%"></i><i class="due" style="width:${held}%"></i></div>
       <p class="muted">${s.due ? `${rs(s.due)} due on bookings, ` : ''}${s.left < 0 ? `${rs(-s.left)} over budget` : `${rs(s.left)} free`} of ${rs(trip.budget)}</p></section>
     <section><h3>By category</h3><ul class="cats">${Object.entries(s.byCat).map(([c, v]) => {
@@ -126,25 +168,34 @@ const views = {
     };
     const hasStarter = all.some((t) => t.id.startsWith('start-'));
     return (block('pack', 'Packing') + block('todo', 'To do') || '<section><h2>Lists</h2><p class="empty">Nothing here yet.</p></section>')
-      + (hasStarter ? '' : '<section><button class="second" data-starter>Add a winter Kashmir starter list</button></section>');
+      + (hasStarter ? '' : `<section><button class="second" data-starter>${state.tripId === 'kashmir' ? 'Add a winter Kashmir starter list' : 'Add a basic starter list'}</button></section>`);
   },
 };
 
 function render() {
+  const id = openId();
+  if (id !== state.tripId) { state.tripId = id; state.tab = 'today'; state.day = null; }
+  state.trip = state.trips?.[id] || null;
+  state.items = state.itemsBy[id] || [];
   const { user, trip } = state;
   const status = !synced ? 'This phone only' : !user ? '' : !navigator.onLine ? 'Offline' : state.error ? 'Not synced' : state.waiting ? 'Syncing' : 'Synced';
-  $('#top').innerHTML = `<div><h1>Kashmir</h1><p>${fmt(trip.start, { day: 'numeric', month: 'short' })} to ${fmt(trip.end, { day: 'numeric', month: 'short', year: 'numeric' })}</p></div>${status ? `<button class="status" data-account>${status}</button>` : ''}`;
-  $('#dock').hidden = !user;
+  $('#top').innerHTML = `${user && trip ? `<button class="back" data-home aria-label="All trips">${icon('back')}</button><div><h1>${esc(trip.name)}</h1><p>${range(trip)}</p></div>` : '<div><h1>Our trips</h1></div>'}${status ? `<button class="status" data-account>${status}</button>` : ''}`;
+  $('#dock').hidden = !user || !trip;
   if (!user) {
     $('#view').innerHTML = user === undefined
       ? `<p class="empty">${state.error ? esc(state.error) : 'Opening your trip…'}</p>`
-      : `<section class="gate"><h2>Your trip, on both phones</h2><p>Sign in with the Google account that’s on this trip.</p>${state.error ? `<p class="late">${esc(state.error)}</p>` : ''}<button class="main" data-signin>Sign in with Google</button></section>`;
+      : `<section class="gate"><h2>Your trips, on both phones</h2><p>Sign in with one of the two Google accounts set up for this app.</p>${state.error ? `<p class="late">${esc(state.error)}</p>` : ''}<button class="main" data-signin>Sign in with Google</button></section>`;
+    return;
+  }
+  const alert = state.error ? `<p class="alert">${esc(state.error)}</p>` : '';
+  if (!trip) {
+    $('#view').innerHTML = alert + (state.trips ? home() : state.error ? '' : '<p class="empty">Loading your trips…</p>');
     return;
   }
   $('#tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-go="${k}" ${k === state.tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${v}</span></button>`).join('');
   $('#add').innerHTML = icon('add');
   $('#add').setAttribute('aria-label', ADD[state.tab][1]);
-  $('#view').innerHTML = (state.error ? `<p class="alert">${esc(state.error)}</p>` : '') + views[state.tab](sums(trip, state.items, isoLocal()));
+  $('#view').innerHTML = alert + views[state.tab](sums(trip, state.items, isoLocal()));
 }
 
 const field = (label, name, type, value, extra = '') => `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
@@ -177,6 +228,7 @@ function openSheet(title, body, onSave, onDelete, kind = '') {
 }
 
 function edit(type, item) {
+  const tid = state.tripId;
   const { id, ...old } = item || {};
   openSheet(`${item ? 'Edit' : 'Add'} ${NAMES[type]}`, forms[type](old), (v) => {
     for (const k in v) v[k] = v[k].trim();
@@ -188,17 +240,42 @@ function edit(type, item) {
     if (v.until && v.until < v.date) return 'The “To” date is before the “From” date.';
     if (type === 'task') v.done = old.done || false;
     if (type === 'plan') state.day = v.date;
-    store.put(id || newId(), { ...old, ...v, type, at: old.at ?? Date.now(), by: old.by || state.user.name });
+    put(id || newId(), { ...old, ...v, type, at: old.at ?? Date.now(), by: old.by || state.user.name }, tid);
     toast('Saved');
   }, item && (() => {
-    store.remove(id);
-    toast('Deleted', () => store.put(id, old));
+    store.remove(tid, id);
+    toast('Deleted', () => put(id, old, tid));
   }), item ? '' : 'adding');
 }
 
+function newTrip() {
+  const lists = Object.entries(state.trips).filter(([id]) => (state.itemsBy[id] || []).some((i) => i.type === 'task'));
+  openSheet('New trip', field('Where', 'name', 'text', '', 'required maxlength="40" placeholder="Goa, Kerala, Bali"')
+    + `<div class="two">${field('Start', 'start', 'date', '', 'required')}${field('End', 'end', 'date', '', 'required')}</div>`
+    + field('Total budget (₹)', 'budget', 'number', '', `${money} required`)
+    + (lists.length ? `<label>Reuse lists from<select name="copy"><option value="">Start empty</option>${lists.map(([id, t]) => `<option value="${esc(id)}">${esc(t.name)}</option>`).join('')}</select></label>` : ''),
+  (v) => {
+    const name = v.name.trim(), budget = Number(v.budget) || 0;
+    if (!name) return 'Give the trip a name.';
+    if (v.end < v.start) return 'The end date is before the start date.';
+    const t = newId();
+    store.saveTrip(t, { name, start: v.start, end: v.end, budget, cats: splitBudget(budget) });
+    for (const { id, ...i } of state.itemsBy[v.copy] || []) if (i.type === 'task') put(id, { ...i, done: false }, t);
+    location.hash = `#/trip/${t}`;
+    toast('Trip added');
+  }, null, 'adding');
+}
+function removeTrip(tid) {
+  openSheet(`Delete ${esc(state.trips[tid].name)}?`, `<p>This removes the trip and its ${(state.itemsBy[tid] || []).length} entries from both phones. It can’t be undone.</p>`, null, () => {
+    location.hash = '';
+    store.removeTrip(tid);
+    toast('Trip deleted');
+  });
+}
+
 function editBudget() {
-  const t = state.trip;
-  openSheet('Budget and dates', field('Total budget (₹)', 'budget', 'number', t.budget, `${money} required`)
+  const t = state.trip, tid = state.tripId;
+  openSheet('Edit trip', field('Name', 'name', 'text', t.name, 'required maxlength="40"') + field('Total budget (₹)', 'budget', 'number', t.budget, `${money} required`)
     + `<div class="two">${field('Start', 'start', 'date', t.start, 'required')}${field('End', 'end', 'date', t.end, 'required')}</div>`
     + `<h3>Split by category</h3><div class="two">${Object.entries(t.cats).map(([c, v]) => field(esc(c), 'c:' + esc(c), 'number', v, money)).join('')}</div>`,
   (v) => {
@@ -206,9 +283,10 @@ function editBudget() {
     const cats = Object.fromEntries(Object.keys(t.cats).map((c) => [c, Number(v['c:' + c]) || 0]));
     const budget = Number(v.budget) || 0, total = Object.values(cats).reduce((a, b) => a + b, 0);
     if (Math.abs(total - budget) > 0.5) return `Categories add up to ${rs(total)}, but the budget is ${rs(budget)}.`;
-    store.saveTrip({ start: v.start, end: v.end, budget, cats });
-    toast('Budget saved');
-  });
+    if (!v.name.trim()) return 'Give the trip a name.';
+    store.saveTrip(tid, { ...t, name: v.name.trim(), start: v.start, end: v.end, budget, cats });
+    toast('Trip saved');
+  }, state.limited ? null : () => removeTrip(tid));
 }
 
 let toastTimer;
@@ -230,7 +308,10 @@ document.addEventListener('click', async (e) => {
   else if (d.day) { state.day = d.day; state.tab = 'plan'; render(); }
   else if (d.edit) { const i = state.items.find((x) => x.id === d.edit); if (i) edit(i.type, i); }
   else if ('budget' in d) editBudget();
-  else if ('starter' in d) STARTER.forEach(([list, title], n) => store.put(`start-${n}`, { type: 'task', list, title, who: '', done: false, at: n, by: '' }));
+  else if (d.trip) { location.hash = `#/trip/${encodeURIComponent(d.trip)}`; }
+  else if ('home' in d) location.hash = '';
+  else if ('newtrip' in d) newTrip();
+  else if ('starter' in d) (state.tripId === 'kashmir' ? STARTER : BASICS).forEach(([list, title], n) => put(`start-${n}`, { type: 'task', list, title, who: '', done: false, at: n, by: '' }));
   else if ('signin' in d) {
     try { await store.signIn(); }
     catch (err) {
@@ -239,7 +320,7 @@ document.addEventListener('click', async (e) => {
       render();
     }
   } else if ('account' in d) {
-    if (!synced) openSheet('Saved on this phone only', '<p>Sync isn’t set up yet, so entries stay in this browser. When it’s switched on, they move into the shared trip.</p>');
+    if (!synced) openSheet('Saved on this phone only', '<p>Sync isn’t set up yet, so entries stay in this browser. When it’s switched on, they move into your shared trips.</p>');
     else {
       openSheet('Sync', `<p>Signed in as ${esc(state.user.email)}.</p><p>Changes made without signal are kept here and sent when you’re back online.</p><button type="button" class="second" id="out">Sign out</button>`);
       $('#out').onclick = () => { $('#sheet').close(); store.signOut(); };
@@ -251,7 +332,7 @@ document.addEventListener('change', (e) => {
   const item = tick && state.items.find((x) => x.id === tick);
   if (!item) return;
   const { id, ...t } = item;
-  store.put(id, { ...t, done: e.target.checked });
+  put(id, { ...t, done: e.target.checked });
 });
 // On Plan, swipe sideways to change day.
 let touch;
@@ -263,6 +344,7 @@ $('#view').addEventListener('touchend', (e) => {
   const days = tripDays(state.trip), next = days[days.indexOf(state.day) - Math.sign(dx)];
   if (next) { state.day = next; render(); }
 }, { passive: true });
+addEventListener('hashchange', () => { $('#sheet').close(); render(); scrollTo(0, 0); });
 addEventListener('online', render);
 addEventListener('offline', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });

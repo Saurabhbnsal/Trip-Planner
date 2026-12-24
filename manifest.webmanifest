@@ -1,6 +1,6 @@
 {
-  "name": "Kashmir trip",
-  "short_name": "Kashmir",
+  "name": "Our trips",
+  "short_name": "Trips",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

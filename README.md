@@ -1,6 +1,6 @@
 # Trip planner
 
-A shared phone app for one trip: budget, expenses, day plan, bookings and lists. It is plain HTML and JavaScript with no build step, hosted on GitHub Pages. Trip data is never stored in this repo.
+A shared phone app for our trips, past and planned: budget, expenses, day plan, bookings and lists. It is plain HTML and JavaScript with no build step, hosted on GitHub Pages. Trip data is never stored in this repo.
 
 ## Turn on the website
 
