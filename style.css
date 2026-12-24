@@ -172,3 +172,16 @@ h1 { overflow-wrap: anywhere; }
 .title .ic { width: 18px; height: 18px; color: var(--act); }
 form .move { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 16px; color: var(--ink); }
 form .move input[type=checkbox] { width: 22px; height: 22px; min-height: 0; margin: 0; flex: none; appearance: auto; -webkit-appearance: auto; accent-color: var(--act); }
+
+/* Budgets by type */
+.cats small { grid-column: 2 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 2px; }
+.cats .badge { grid-row: 1 / 4; }
+.cats li > .muted:not(small) { text-align: right; }
+.lead p b { color: #fff; }
+.buffer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 14px; background: var(--sheet); border-radius: 14px; }
+.buffer b { font-weight: 600; }
+.brow { display: grid; grid-template-columns: minmax(0, 1fr) 112px 44px; gap: 8px; align-items: center; margin-bottom: 8px; }
+form .brow input { margin: 0; }
+form .brow .bamt { text-align: right; }
+.x { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; color: var(--soft); }
+form .muted { font-size: 15px; }

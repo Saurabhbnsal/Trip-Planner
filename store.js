@@ -9,7 +9,13 @@ export const VISITS = '_visits';
 
 const kashmir = { name: 'Kashmir', start: '2027-01-07', end: '2027-01-15', budget: 150000, cats: splitBudget(150000), states: ['JK'] };
 // Trips saved before the app had several trips carry no name.
-const fill = (id, t) => ({ ...(id === 'kashmir' ? kashmir : { name: 'Trip', cats: splitBudget(t?.budget || 0), states: [] }), ...t });
+const fill = (id, t) => {
+  const trip = { ...(id === 'kashmir' ? kashmir : { name: 'Trip', cats: splitBudget(t?.budget || 0), states: [] }), buffer: 0, ...t };
+  // Firestore returns map keys sorted, so the chosen order is stored beside them.
+  const order = (t?.order || Object.keys(splitBudget(0))).filter((c) => c in trip.cats);
+  trip.cats = Object.fromEntries([...new Set([...order, ...Object.keys(trip.cats)])].map((c) => [c, trip.cats[c]]));
+  return trip;
+};
 
 const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
