@@ -1,6 +1,6 @@
 // Fresh files when there is signal, saved copies when there isn't.
-const CACHE = 'kashmir-v4';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'money.js', 'config.js', 'vendor/firebase.js', 'vendor/anek.woff2', 'vendor/anek-ext.woff2', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'kashmir-v5';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'money.js', 'places.js', 'config.js', 'vendor/firebase.js', 'vendor/anek.woff2', 'vendor/anek-ext.woff2', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

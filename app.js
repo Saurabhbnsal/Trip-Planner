@@ -1,5 +1,6 @@
-import { openStore, synced } from './store.js';
+import { openStore, synced, VISITS } from './store.js';
 import { sums, tripDays, isoLocal, daysBetween, splitBudget, afford, forecast } from './money.js';
+import { PLACES, DOTS, VIEW } from './places.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -30,7 +31,7 @@ const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC
 const badge = (c) => `<span class="badge">${icon(c)}</span>`;
 
 // trips is null until the list has loaded. trip and items are the open trip's, set in render().
-const state = { user: undefined, trips: null, itemsBy: {}, tripId: null, trip: null, items: [], limited: false, tab: 'today', day: null, waiting: false, error: '' };
+const state = { user: undefined, trips: null, itemsBy: {}, tripId: null, trip: null, items: [], limited: false, pick: null, tab: 'today', day: null, waiting: false, error: '' };
 let store;
 const openId = () => decodeURIComponent(location.hash.match(/^#\/trip\/(.+)$/)?.[1] || '');
 const put = (id, v, t = state.tripId) => store.put(t, id, v);
@@ -101,7 +102,47 @@ function home() {
     ${next.length ? `<section><h2>Coming up</h2><ul class="trips">${next.map((x, i) => card(x, i === 0)).join('')}</ul></section>` : ''}
     ${!all.length ? '<section><h2>No trips yet</h2><p class="empty">Add one to start its budget, plan and lists.</p></section>' : ''}
     ${state.limited ? '' : '<button class="main wide" data-newtrip>New trip</button>'}
-    ${past.length ? `<section class="past"><h2>Past trips</h2><p class="muted">${past.length} trip${past.length === 1 ? '' : 's'}, ${days} days, ${rs(money)} spent</p><ul class="trips">${past.map((x) => card(x)).join('')}</ul></section>` : ''}`;
+    ${past.length ? `<section class="past"><h2>Past trips</h2><p class="muted">${past.length} trip${past.length === 1 ? '' : 's'}, ${days} days, ${rs(money)} spent</p><ul class="trips">${past.map((x) => card(x)).join('')}</ul></section>` : ''}
+    ${mapCard()}`;
+}
+
+// done: visited on a finished trip or marked by hand. soon: on a trip that hasn't ended.
+function visited() {
+  const today = isoLocal(), done = new Map(), soon = new Map();
+  const add = (m, code, trip) => { if (PLACES[code]) m.set(code, [...(m.get(code) || []), ...(trip ? [trip] : [])]); };
+  for (const v of state.itemsBy[VISITS] || []) add(done, v.id);
+  for (const t of Object.values(state.trips)) for (const c of t.states || []) add(t.end < today ? done : soon, c, t);
+  return { done, soon };
+}
+function indiaMap({ done, soon }, tappable) {
+  const cls = (c) => `${done.has(c) ? 'done' : soon.has(c) ? 'soon' : ''} ${tappable && state.pick === c ? 'pick' : ''}`;
+  const at = (c) => (tappable ? `data-place="${c}"` : '');
+  // Outlined places go last so their neighbours don't cover the outline.
+  const order = Object.keys(PLACES).sort((a, b) => (soon.has(a) + 2 * (state.pick === a)) - (soon.has(b) + 2 * (state.pick === b)));
+  return `<svg class="india" viewBox="${VIEW}" role="img" aria-label="Map of India, ${done.size} of 36 states and union territories visited">${order.map((c) => `<path class="${cls(c)}" ${at(c)} d="${PLACES[c][1]}"/>`).join('')}${Object.entries(DOTS).map(([c, [x, y]]) => `<circle class="${cls(c)}" ${at(c)} cx="${x}" cy="${y}" r="13"/>`).join('')}</svg>`;
+}
+const legend = '<p class="legend"><span><i class="done"></i>Visited</span><span><i class="soon"></i>Coming up</span></p>';
+function mapCard() {
+  const v = visited();
+  return `<section><h2>Where we’ve been</h2><button class="mapcard" data-map aria-label="Open the travel map">${indiaMap(v)}<span><strong>${v.done.size}</strong> of 36 states and UTs visited${v.soon.size ? `<small>${[...v.soon.keys()].filter((c) => !v.done.has(c)).map((c) => esc(PLACES[c][0])).slice(0, 3).join(', ') || 'More'} coming up</small>` : ''}</span></button></section>`;
+}
+function mapPage() {
+  const v = visited(), own = new Set((state.itemsBy[VISITS] || []).map((i) => i.id)), c = state.pick;
+  const why = (code) => {
+    const past = (v.done.get(code) || []).map((t) => `${t.name}, ${fmt(t.start, { month: 'short', year: 'numeric' })}`);
+    const next = (v.soon.get(code) || []).map((t) => `${t.name}, from ${short(t.start)}`);
+    return [...past, ...next].map(esc).join('. ');
+  };
+  const toggle = (code) => !(v.done.get(code) || []).length;
+  return `${state.limited ? '<p class="alert">To mark past visits, publish the updated Firestore rules, then reopen the app.</p>' : ''}
+    <section>${indiaMap(v, true)}${legend}
+      <div class="picked" aria-live="polite">${c ? `<div><b>${esc(PLACES[c][0])}</b><small>${why(c) || (own.has(c) ? 'Marked as visited' : 'Not visited yet')}</small></div>${toggle(c) && !state.limited ? `<button class="second" data-visit="${c}">${own.has(c) ? 'Unmark' : 'We’ve been here'}</button>` : ''}` : '<p class="muted">Tap a state you’ve been to.</p>'}</div></section>
+    <section><div class="head"><h2>All places</h2><span class="muted">${v.done.size} of 36</span></div><ul class="rows">${Object.keys(PLACES).map((code) => `<li class="row task"><label><input type="checkbox" data-been="${code}" aria-label="Visited ${esc(PLACES[code][0])}" ${v.done.has(code) ? 'checked' : ''} ${toggle(code) && !state.limited ? '' : 'disabled'}></label><span class="body"><span class="what">${esc(PLACES[code][0])}${why(code) ? `<small>${why(code)}</small>` : ''}</span></span></li>`).join('')}</ul>
+    <p class="muted under">Places from finished trips fill in by themselves. Map simplified from <a href="https://github.com/datameet/maps" target="_blank" rel="noopener">DataMeet</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p></section>`;
+}
+function setVisit(code, on) {
+  if (on) store.put(VISITS, code, { type: 'visit', at: Date.now(), by: state.user.name });
+  else store.remove(VISITS, code);
 }
 
 const views = {
@@ -181,8 +222,9 @@ function render() {
   state.trip = state.trips?.[id] || null;
   state.items = state.itemsBy[id] || [];
   const { user, trip } = state;
+  const onMap = Boolean(user) && location.hash === '#/map';
   const status = !synced ? 'This phone only' : !user ? '' : !navigator.onLine ? 'Offline' : state.error ? 'Not synced' : state.waiting ? 'Syncing' : 'Synced';
-  $('#top').innerHTML = `${user && trip ? `<button class="back" data-home aria-label="All trips">${icon('back')}</button><div><h1>${esc(trip.name)}</h1><p>${range(trip)}</p></div>` : '<div><h1>Our trips</h1></div>'}${status ? `<button class="status" data-account>${status}</button>` : ''}`;
+  $('#top').innerHTML = `${user && trip ? `<button class="back" data-home aria-label="All trips">${icon('back')}</button><div><h1>${esc(trip.name)}</h1><p>${range(trip)}</p></div>` : onMap ? `<button class="back" data-home aria-label="All trips">${icon('back')}</button><div><h1>Travel map</h1></div>` : '<div><h1>Our trips</h1></div>'}${status ? `<button class="status" data-account>${status}</button>` : ''}`;
   $('#dock').hidden = !user || !trip;
   if (!user) {
     $('#view').innerHTML = user === undefined
@@ -192,7 +234,7 @@ function render() {
   }
   const alert = state.error ? `<p class="alert">${esc(state.error)}</p>` : '';
   if (!trip) {
-    $('#view').innerHTML = alert + (state.trips ? home() : state.error ? '' : '<p class="empty">Loading your trips…</p>');
+    $('#view').innerHTML = alert + (state.trips ? (onMap ? mapPage() : home()) : state.error ? '' : '<p class="empty">Loading your trips…</p>');
     return;
   }
   $('#tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-go="${k}" ${k === state.tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${v}</span></button>`).join('');
@@ -276,22 +318,46 @@ function edit(type, item, preset) {
   }), item ? '' : 'adding');
 }
 
+const statePick = (on) => `<details><summary>States, for the travel map<span id="statecount"></span></summary><div class="chips">${Object.entries(PLACES).map(([c, [n]]) => `<label><input type="checkbox" name="st" value="${c}" ${on.includes(c) ? 'checked' : ''}><span>${esc(n)}</span></label>`).join('')}</div></details>`;
+const pickedStates = () => [...document.querySelectorAll('#sheet [name=st]:checked')].map((i) => i.value);
+const showCount = () => { const n = pickedStates().length; $('#statecount').textContent = n ? ` (${n})` : ''; };
+// Popular destinations whose name isn't the state's.
+const KNOWN = {
+  JK: 'kashmir srinagar gulmarg pahalgam jammu', LA: 'leh', HP: 'himachal manali shimla dharamshala spiti kasol', UK: 'rishikesh nainital mussoorie dehradun auli',
+  RJ: 'jaipur udaipur jodhpur jaisalmer', KL: 'munnar alleppey kochi wayanad', KA: 'coorg bengaluru bangalore mysore hampi gokarna', TN: 'ooty kodaikanal chennai madurai',
+  MH: 'mumbai pune lonavala mahabaleshwar', WB: 'darjeeling kolkata', SK: 'gangtok', AN: 'andaman', PY: 'pondicherry', UP: 'agra varanasi ayodhya lucknow', TG: 'hyderabad', GJ: 'kutch ahmedabad', ML: 'shillong', PB: 'amritsar',
+};
+function guessStates(name) {
+  const n = name.toLowerCase(), words = n.split(/[^a-z]+/);
+  return Object.keys(PLACES).filter((c) => ` ${words.join(' ')} `.includes(` ${PLACES[c][0].toLowerCase().split(/[^a-z]+/).join(' ')} `) || (KNOWN[c] || '').split(' ').some((w) => w && words.includes(w)));
+}
+
 function newTrip() {
   const lists = Object.entries(state.trips).filter(([id]) => (state.itemsBy[id] || []).some((i) => i.type === 'task'));
   openSheet('New trip', field('Where', 'name', 'text', '', 'required maxlength="40" placeholder="Goa, Kerala, Bali"')
     + `<div class="two">${field('Start', 'start', 'date', '', 'required')}${field('End', 'end', 'date', '', 'required')}</div>`
     + field('Total budget (₹)', 'budget', 'number', '', `${money} required`)
-    + (lists.length ? `<label>Reuse lists from<select name="copy"><option value="">Start empty</option>${lists.map(([id, t]) => `<option value="${esc(id)}">${esc(t.name)}</option>`).join('')}</select></label>` : ''),
+    + (lists.length ? `<label>Reuse lists from<select name="copy"><option value="">Start empty</option>${lists.map(([id, t]) => `<option value="${esc(id)}">${esc(t.name)}</option>`).join('')}</select></label>` : '') + statePick([]),
   (v) => {
     const name = v.name.trim(), budget = Number(v.budget) || 0;
     if (!name) return 'Give the trip a name.';
     if (v.end < v.start) return 'The end date is before the start date.';
     const t = newId();
-    store.saveTrip(t, { name, start: v.start, end: v.end, budget, cats: splitBudget(budget) });
+    store.saveTrip(t, { name, start: v.start, end: v.end, budget, cats: splitBudget(budget), states: pickedStates() });
     for (const { id, ...i } of state.itemsBy[v.copy] || []) if (i.type === 'task') put(id, { ...i, done: false }, t);
     location.hash = `#/trip/${t}`;
     toast('Trip added');
   }, null, 'adding');
+  // Fill in the state from the name, until someone picks for themselves.
+  let own = false;
+  $('#sheet form').oninput = (e) => {
+    if (e.target.name === 'st') own = true;
+    else if (e.target.name === 'name' && !own) {
+      const g = guessStates(e.target.value);
+      document.querySelectorAll('#sheet [name=st]').forEach((i) => { i.checked = g.includes(i.value); });
+    }
+    showCount();
+  };
 }
 function removeTrip(tid) {
   openSheet(`Delete ${esc(state.trips[tid].name)}?`, `<p>This removes the trip and its ${(state.itemsBy[tid] || []).length} entries from both phones. It can’t be undone.</p>`, null, () => {
@@ -305,16 +371,18 @@ function editBudget() {
   const t = state.trip, tid = state.tripId;
   openSheet('Edit trip', field('Name', 'name', 'text', t.name, 'required maxlength="40"') + field('Total budget (₹)', 'budget', 'number', t.budget, `${money} required`)
     + `<div class="two">${field('Start', 'start', 'date', t.start, 'required')}${field('End', 'end', 'date', t.end, 'required')}</div>`
-    + `<h3>Split by category</h3><div class="two">${Object.entries(t.cats).map(([c, v]) => field(esc(c), 'c:' + esc(c), 'number', v, money)).join('')}</div>`,
+    + `<h3>Split by category</h3><div class="two">${Object.entries(t.cats).map(([c, v]) => field(esc(c), 'c:' + esc(c), 'number', v, money)).join('')}</div>` + statePick(t.states || []),
   (v) => {
     if (v.end < v.start) return 'The end date is before the start date.';
     const cats = Object.fromEntries(Object.keys(t.cats).map((c) => [c, Number(v['c:' + c]) || 0]));
     const budget = Number(v.budget) || 0, total = Object.values(cats).reduce((a, b) => a + b, 0);
     if (Math.abs(total - budget) > 0.5) return `Categories add up to ${rs(total)}, but the budget is ${rs(budget)}.`;
     if (!v.name.trim()) return 'Give the trip a name.';
-    store.saveTrip(tid, { ...t, name: v.name.trim(), start: v.start, end: v.end, budget, cats });
+    store.saveTrip(tid, { ...t, name: v.name.trim(), start: v.start, end: v.end, budget, cats, states: pickedStates() });
     toast('Trip saved');
   }, state.limited ? null : () => removeTrip(tid));
+  showCount();
+  $('#sheet form').oninput = showCount;
 }
 
 let toastTimer;
@@ -328,6 +396,8 @@ function toast(msg, undo) {
 }
 
 document.addEventListener('click', async (e) => {
+  const place = e.target.closest('[data-place]');
+  if (place) { state.pick = place.dataset.place; render(); return; }
   const b = e.target.closest('button');
   if (!b || b.closest('dialog, #toast')) return;
   const d = b.dataset;
@@ -338,6 +408,8 @@ document.addEventListener('click', async (e) => {
   else if ('budget' in d) editBudget();
   else if ('afford' in d) canAfford();
   else if (d.trip) { location.hash = `#/trip/${encodeURIComponent(d.trip)}`; }
+  else if ('map' in d) location.hash = '#/map';
+  else if (d.visit) setVisit(d.visit, !(state.itemsBy[VISITS] || []).some((i) => i.id === d.visit));
   else if ('home' in d) location.hash = '';
   else if ('newtrip' in d) newTrip();
   else if ('starter' in d) (state.tripId === 'kashmir' ? STARTER : BASICS).forEach(([list, title], n) => put(`start-${n}`, { type: 'task', list, title, who: '', done: false, at: n, by: '' }));
@@ -357,6 +429,8 @@ document.addEventListener('click', async (e) => {
   }
 });
 document.addEventListener('change', (e) => {
+  const been = e.target.dataset?.been;
+  if (been) { state.pick = been; setVisit(been, e.target.checked); return; }
   const tick = e.target.dataset?.tick;
   const item = tick && state.items.find((x) => x.id === tick);
   if (!item) return;

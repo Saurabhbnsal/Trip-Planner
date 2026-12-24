@@ -142,3 +142,27 @@ h1 { overflow-wrap: anywhere; }
 .lead + section { margin-top: 16px; }
 #answer { min-height: 104px; }
 .verdict { font-size: 24px; font-weight: 700; line-height: 1.2; }
+
+/* Travel map */
+.india { display: block; width: 100%; height: auto; }
+.india path, .india circle, .legend i { fill: var(--none); stroke: var(--snow); stroke-width: 2; stroke-linejoin: round; }
+:root { --none: #cfcde0; }
+@media (prefers-color-scheme: dark) { :root { --none: #3d3455; } }
+.india .soon { fill: #f0702c59; stroke: #f0702c; stroke-width: 4; }
+.india .done { fill: var(--act); }
+.india .done.soon { stroke: #f0702c; }
+.india .pick { stroke: var(--ink); stroke-width: 6; }
+.mapcard { width: 100%; margin-top: 10px; padding: 14px 16px; background: var(--sheet); border-radius: 16px; display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 16px; align-items: center; text-align: left; }
+.mapcard .india path, .mapcard .india circle { stroke: var(--sheet); stroke-width: 4; }
+.mapcard .india .soon { stroke: #f0702c; stroke-width: 8; }
+.mapcard strong { display: block; font-size: 44px; line-height: 1; font-weight: 700; }
+.legend { display: flex; gap: 18px; font-size: 15px; color: var(--soft); margin-top: 8px; }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 14px; border-radius: 4px; background: var(--act); }
+.legend .soon { background: #f0702c59; border: 2px solid #f0702c; }
+.picked { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px; margin-top: 8px; }
+.picked b { font-size: 20px; font-weight: 650; }
+.task input:disabled { opacity: .6; }
+.under a { color: inherit; }
+.picked button { flex: none; white-space: nowrap; padding: 0 14px; }
+.picked div { min-width: 0; }

@@ -4,9 +4,12 @@ import { splitBudget } from './money.js';
 const KEY = 'trips-v2', OLD_KEY = 'kashmir-trip', SEEN = 'trips-seen';
 export const synced = Boolean(firebaseConfig.apiKey);
 
-const kashmir = { name: 'Kashmir', start: '2027-01-07', end: '2027-01-15', budget: 150000, cats: splitBudget(150000) };
+// States marked as visited by hand sit beside the trips, under an id no trip uses.
+export const VISITS = '_visits';
+
+const kashmir = { name: 'Kashmir', start: '2027-01-07', end: '2027-01-15', budget: 150000, cats: splitBudget(150000), states: ['JK'] };
 // Trips saved before the app had several trips carry no name.
-const fill = (id, t) => ({ ...(id === 'kashmir' ? kashmir : { name: 'Trip', cats: splitBudget(t?.budget || 0) }), ...t });
+const fill = (id, t) => ({ ...(id === 'kashmir' ? kashmir : { name: 'Trip', cats: splitBudget(t?.budget || 0), states: [] }), ...t });
 
 const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
@@ -23,8 +26,8 @@ const list = (items) => Object.entries(items || {}).map(([id, v]) => ({ ...v, id
 function localStore(onChange) {
   const data = readLocal() || { trips: { kashmir }, items: {} };
   const push = () => onChange({
-    user: { name: '' }, trips: { ...data.trips },
-    itemsBy: Object.fromEntries(Object.keys(data.trips).map((t) => [t, list(data.items[t])])),
+    user: { name: '' }, trips: Object.fromEntries(Object.entries(data.trips).map(([t, v]) => [t, fill(t, v)])),
+    itemsBy: Object.fromEntries([...Object.keys(data.trips), VISITS].map((t) => [t, list(data.items[t])])),
   });
   const save = () => {
     if (!set(KEY, JSON.stringify(data))) onChange({ error: 'This browser is blocking storage, so entries will be lost when you close the page.' });
@@ -93,7 +96,10 @@ async function cloudStore(onChange) {
     if (old) {
       for (const [t, v] of Object.entries(old.trips)) {
         if (!remote.includes(t)) api.saveTrip(t, v);
-        for (const [id, item] of Object.entries(old.items[t] || {})) api.put(t, id, item);
+      }
+      for (const [t, items] of Object.entries(old.items)) {
+        if (t !== VISITS && !old.trips[t]) continue;
+        for (const [id, item] of Object.entries(items)) api.put(t, id, item);
       }
       if (set('trips-moved', JSON.stringify(old))) { localStorage.removeItem(KEY); localStorage.removeItem(OLD_KEY); }
     } else if (!remote.length && !get(SEEN)) api.saveTrip('kashmir', kashmir);
@@ -117,7 +123,7 @@ async function cloudStore(onChange) {
       const waiting = mark('/trips', s);
       // An empty saved copy means "not loaded yet", not "no trips".
       if (ids.length || !s.metadata.fromCache) onChange({ trips: Object.fromEntries(s.docs.map((d) => [d.id, fill(d.id, d.data())])), waiting });
-      watchItems(ids);
+      watchItems([...ids, VISITS]);
       if (first && !s.metadata.fromCache) { first = false; firstSync(ids); }
     }, (e) => (e.code === 'permission-denied' ? onlyKashmir() : fail(e)));
   });

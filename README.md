@@ -22,5 +22,6 @@ Until `config.js` is filled in, each phone keeps its own entries. They move into
 - `app.js`: screens and forms
 - `money.js`: budget sums
 - `store.js`: saving and sync
+- `places.js`: India map outlines, simplified from [DataMeet](https://github.com/datameet/maps) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))
 - `sw.js`: offline copy of the app
 - `vendor/`: Firebase SDK bundle and the Anek Latin font (SIL Open Font License)
