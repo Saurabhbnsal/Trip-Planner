@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Replace both addresses in the Firebase console only.
+    // Don't commit your real emails to a public repo.
+    function isUs() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['first@example.com', 'second@example.com'];
+    }
+    match /trips/kashmir {
+      allow read, write: if isUs();
+      match /items/{id} {
+        allow read, write: if isUs();
+      }
+    }
+  }
+}
