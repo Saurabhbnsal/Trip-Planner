@@ -5,6 +5,7 @@ const toUTC = (d) => { const [y, m, n] = d.split('-').map(Number); return Date.U
 export const isoLocal = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const daysBetween = (a, b) => Math.round((toUTC(b) - toUTC(a)) / DAY);
+export const addDays = (d, n) => new Date(toUTC(d) + n * DAY).toISOString().slice(0, 10);
 export function tripDays({ start, end }) {
   const n = Math.min(daysBetween(start, end) + 1, 60);
   return Array.from({ length: Math.max(n, 1) }, (_, i) => new Date(toUTC(start) + i * DAY).toISOString().slice(0, 10));

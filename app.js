@@ -1,5 +1,5 @@
 import { openStore, synced, VISITS } from './store.js';
-import { sums, tripDays, isoLocal, daysBetween, splitBudget, afford, forecast } from './money.js';
+import { sums, tripDays, isoLocal, daysBetween, splitBudget, afford, forecast, addDays } from './money.js';
 import { PLACES, DOTS, VIEW } from './places.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -18,6 +18,7 @@ const ICONS = {
   plan: '<path d="M12 21s7-6 7-11.5a7 7 0 0 0-14 0C5 15 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   bookings: '<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4zM14 6v2.5M14 11v2M14 15.5V18"/>',
   lists: '<path d="m4 7 1.5 1.5L8 5.5M4 16l1.5 1.5L8 14.500M12 7h8M12 16h8"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>',
   back: '<path d="m15 5-7 7 7 7"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
   Travel: '<path d="M4 16v-4l2-6h12l2 6v4zM4 12h16M6 16v2.500M18 16v2.500"/>',
@@ -224,7 +225,7 @@ function render() {
   const { user, trip } = state;
   const onMap = Boolean(user) && location.hash === '#/map';
   const status = !synced ? 'This phone only' : !user ? '' : !navigator.onLine ? 'Offline' : state.error ? 'Not synced' : state.waiting ? 'Syncing' : 'Synced';
-  $('#top').innerHTML = `${user && trip ? `<button class="back" data-home aria-label="All trips">${icon('back')}</button><div><h1>${esc(trip.name)}</h1><p>${range(trip)}</p></div>` : onMap ? `<button class="back" data-home aria-label="All trips">${icon('back')}</button><div><h1>Travel map</h1></div>` : '<div><h1>Our trips</h1></div>'}${status ? `<button class="status" data-account>${status}</button>` : ''}`;
+  $('#top').innerHTML = `${user && trip ? `<button class="back" data-home aria-label="All trips">${icon('back')}</button><button class="title" data-budget aria-label="Edit ${esc(trip.name)}, ${range(trip)}"><h1>${esc(trip.name)}</h1><span>${range(trip)}${icon('edit')}</span></button>` : onMap ? `<button class="back" data-home aria-label="All trips">${icon('back')}</button><div><h1>Travel map</h1></div>` : '<div><h1>Our trips</h1></div>'}${status ? `<button class="status" data-account>${status}</button>` : ''}`;
   $('#dock').hidden = !user || !trip;
   if (!user) {
     $('#view').innerHTML = user === undefined
@@ -369,8 +370,11 @@ function removeTrip(tid) {
 
 function editBudget() {
   const t = state.trip, tid = state.tripId;
-  openSheet('Edit trip', field('Name', 'name', 'text', t.name, 'required maxlength="40"') + field('Total budget (₹)', 'budget', 'number', t.budget, `${money} required`)
+  const plans = () => (state.itemsBy[tid] || []).filter((i) => i.type === 'plan');
+  openSheet('Edit trip', field('Name', 'name', 'text', t.name, 'required maxlength="40"')
     + `<div class="two">${field('Start', 'start', 'date', t.start, 'required')}${field('End', 'end', 'date', t.end, 'required')}</div>`
+    + '<label class="move" id="move" hidden><input type="checkbox" name="move" checked><span></span></label>'
+    + field('Total budget (₹)', 'budget', 'number', t.budget, `${money} required`)
     + `<h3>Split by category</h3><div class="two">${Object.entries(t.cats).map(([c, v]) => field(esc(c), 'c:' + esc(c), 'number', v, money)).join('')}</div>` + statePick(t.states || []),
   (v) => {
     if (v.end < v.start) return 'The end date is before the start date.';
@@ -379,10 +383,20 @@ function editBudget() {
     if (Math.abs(total - budget) > 0.5) return `Categories add up to ${rs(total)}, but the budget is ${rs(budget)}.`;
     if (!v.name.trim()) return 'Give the trip a name.';
     store.saveTrip(tid, { ...t, name: v.name.trim(), start: v.start, end: v.end, budget, cats, states: pickedStates() });
+    // Day plans keep their place in the trip. Bookings and expenses have real dates, so they stay.
+    const by = daysBetween(t.start, v.start);
+    if (by && v.move) for (const { id, ...p } of plans()) put(id, { ...p, date: addDays(p.date, by) }, tid);
+    state.day = null;
     toast('Trip saved');
   }, state.limited ? null : () => removeTrip(tid));
   showCount();
-  $('#sheet form').oninput = showCount;
+  const f = $('#sheet form');
+  f.oninput = () => {
+    showCount();
+    const by = f.elements.start.value ? daysBetween(t.start, f.elements.start.value) : 0, n = plans().length;
+    $('#move').hidden = !by || !n;
+    $('#move span').textContent = `Move ${n} day plan${n === 1 ? '' : 's'} ${Math.abs(by)} day${Math.abs(by) === 1 ? '' : 's'} ${by > 0 ? 'later' : 'earlier'} too`;
+  };
 }
 
 let toastTimer;

@@ -166,3 +166,9 @@ h1 { overflow-wrap: anywhere; }
 .under a { color: inherit; }
 .picked button { flex: none; white-space: nowrap; padding: 0 14px; }
 .picked div { min-width: 0; }
+
+.title { flex: 1; min-width: 0; min-height: 48px; padding: 0; text-align: left; }
+.title span { display: flex; align-items: center; gap: 6px; color: var(--soft); }
+.title .ic { width: 18px; height: 18px; color: var(--act); }
+form .move { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 16px; color: var(--ink); }
+form .move input[type=checkbox] { width: 22px; height: 22px; min-height: 0; margin: 0; flex: none; appearance: auto; -webkit-appearance: auto; accent-color: var(--act); }
