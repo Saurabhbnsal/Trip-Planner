@@ -6,9 +6,27 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const rs = (n) => (Math.round(n) < 0 ? '−' : '') + '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
 const fmt = (d, o) => new Date(d + 'T12:00:00').toLocaleDateString('en-IN', o);
 const nice = (d) => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
+const short = (d) => fmt(d, { day: 'numeric', month: 'short' });
 const time12 = (t) => { if (!t) return ''; const [h, m] = t.split(':'); return `${h % 12 || 12}:${m} ${h < 12 ? 'am' : 'pm'}`; };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const mapLink = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p)}`;
+
+const ICONS = {
+  today: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
+  money: '<path d="M7 5h10M7 9.5h10M7 5h3.5a4.5 4.5 0 0 1 0 9H7l7 6"/>',
+  plan: '<path d="M12 21s7-6 7-11.5a7 7 0 0 0-14 0C5 15 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  bookings: '<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4zM14 6v2.5M14 11v2M14 15.5V18"/>',
+  lists: '<path d="m4 7 1.5 1.5L8 5.5M4 16l1.5 1.5L8 14.500M12 7h8M12 16h8"/>',
+  add: '<path d="M12 5v14M5 12h14"/>',
+  Travel: '<path d="M4 16v-4l2-6h12l2 6v4zM4 12h16M6 16v2.500M18 16v2.500"/>',
+  Stay: '<path d="M4 19V6M4 16h16v3M20 16v-3a3 3 0 0 0-3-3h-6v6"/><circle cx="7.5" cy="12" r="1.500"/>',
+  Food: '<path d="M4 11h16a8 8 0 0 1-5 7.500H9A8 8 0 0 1 4 11zM9 4v3M13 4v3"/>',
+  Activities: '<path d="m3 19 6-11 4 6 2.500-3.500L21 19z"/>',
+  Shopping: '<path d="M5 8h14l1 12H4zM9 8a3 3 0 0 1 6 0"/>',
+  Other: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3.5"/>',
+};
+const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ICONS.Other}</svg>`;
+const badge = (c) => `<span class="badge">${icon(c)}</span>`;
 
 const state = { user: undefined, trip: defaults, items: [], tab: 'today', day: null, waiting: false, error: '' };
 let store;
@@ -38,11 +56,11 @@ function strip(s, pick) {
   }).join('')}</ol>`;
 }
 
-const mapBtn = (p) => (p ? `<a class="map" href="${esc(mapLink(p))}" target="_blank" rel="noopener">Map</a>` : '');
+const mapBtn = (p) => (p ? `<a class="map" href="${esc(mapLink(p))}" target="_blank" rel="noopener" aria-label="Open ${esc(p)} in Maps">${icon('plan')}</a>` : '');
 const planRow = (p) => `<li class="row"><button class="body" data-edit="${esc(p.id)}"><span class="when">${time12(p.time) || 'Any time'}</span><span class="what">${esc(p.title)}${p.note ? `<small>${esc(p.note)}</small>` : ''}</span></button>${mapBtn(p.place)}</li>`;
 function bookRow(b) {
   const rest = b.amount - b.paid;
-  return `<li class="row"><button class="body" data-edit="${esc(b.id)}"><span class="what">${esc(b.title)}<small>${nice(b.date)}${b.until ? ` to ${nice(b.until)}` : ''}${b.time ? `, ${time12(b.time)}` : ''}</small>${b.ref ? `<small>Ref ${esc(b.ref)}</small>` : ''}</span><span class="amt">${rs(b.amount)}<small class="${rest > 0 ? 'late' : ''}">${rest > 0 ? `${rs(rest)} due` : 'Paid'}</small></span></button>${mapBtn(b.place)}</li>`;
+  return `<li class="row"><button class="body" data-edit="${esc(b.id)}">${badge(b.cat)}<span class="what">${esc(b.title)}<small>${b.until ? `${short(b.date)} to ${short(b.until)}` : nice(b.date)}${b.time ? `, ${time12(b.time)}` : ''}</small>${b.ref ? `<small>Ref ${esc(b.ref)}</small>` : ''}</span><span class="amt">${rs(b.amount)}<small class="${rest > 0 ? 'late' : ''}">${rest > 0 ? `${rs(rest)} due` : 'Paid'}</small></span></button>${mapBtn(b.place)}</li>`;
 }
 
 const views = {
@@ -67,7 +85,7 @@ const views = {
     ${s.phase === 'after' ? '' : `<section><h3>${s.phase === 'before' ? 'First day, ' : ''}${nice(focus)}</h3>
       ${plans.length ? `<ul class="rows">${plans.map(planRow).join('')}</ul>` : '<p class="empty">Nothing planned for this day yet.</p>'}</section>`}
     ${active.length && s.phase !== 'after' ? `<section><h3>Bookings for this day</h3><ul class="rows">${active.map(bookRow).join('')}</ul></section>` : ''}
-    ${dues.length ? `<section><h3>Still to pay</h3><ul class="rows">${dues.map((b) => `<li class="row"><button class="body" data-edit="${esc(b.id)}"><span class="what">${esc(b.title)}<small class="${b.dueOn && b.dueOn < today ? 'late' : ''}">${b.dueOn ? `Due ${nice(b.dueOn)}` : 'No due date'}</small></span><span class="amt">${rs(b.amount - b.paid)}</span></button></li>`).join('')}</ul></section>` : ''}`;
+    ${dues.length ? `<section><h3>Still to pay</h3><ul class="rows">${dues.map((b) => `<li class="row"><button class="body" data-edit="${esc(b.id)}">${badge(b.cat)}<span class="what">${esc(b.title)}<small class="${b.dueOn && b.dueOn < today ? 'late' : ''}">${b.dueOn ? `Due ${nice(b.dueOn)}` : 'No due date'}</small></span><span class="amt">${rs(b.amount - b.paid)}</span></button></li>`).join('')}</ul></section>` : ''}`;
   },
   money(s) {
     const { trip } = state;
@@ -81,9 +99,9 @@ const views = {
       <p class="muted">${s.due ? `${rs(s.due)} due on bookings, ` : ''}${s.left < 0 ? `${rs(-s.left)} over budget` : `${rs(s.left)} free`} of ${rs(trip.budget)}</p></section>
     <section><h3>By category</h3><ul class="cats">${Object.entries(s.byCat).map(([c, v]) => {
       const cap = trip.cats[c] || 0, t = v.spent + v.due, over = t > cap;
-      return `<li><span>${esc(c)}</span><span class="${over ? 'late' : 'muted'}">${rs(t)} of ${rs(cap)}</span><div class="bar"><i class="${over ? 'over' : ''}" style="width:${cap ? Math.min(t / cap * 100, 100) : t ? 100 : 0}%"></i></div></li>`;
+      return `<li>${badge(c)}<span>${esc(c)}</span><span class="${over ? 'late' : 'muted'}">${rs(t)} of ${rs(cap)}</span><div class="bar"><i class="${over ? 'over' : ''}" style="width:${cap ? Math.min(t / cap * 100, 100) : t ? 100 : 0}%"></i></div></li>`;
     }).join('')}</ul></section>
-    <section><h3>Expenses</h3>${Object.keys(groups).length ? Object.keys(groups).sort().reverse().map((d) => `<h4>${nice(d)}<span>${rs(s.byDay[d])}</span></h4><ul class="rows">${groups[d].sort((a, b) => b.at - a.at).map((e) => `<li class="row"><button class="body" data-edit="${esc(e.id)}"><span class="what">${esc(e.note || e.cat)}<small>${esc(e.cat)}${e.by ? `, added by ${esc(e.by)}` : ''}</small></span><span class="amt">${rs(e.amount)}</span></button></li>`).join('')}</ul>`).join('') : '<p class="empty">No expenses yet. Add the first one and the budget updates.</p>'}
+    <section><h3>Expenses</h3>${Object.keys(groups).length ? Object.keys(groups).sort().reverse().map((d) => `<h4>${nice(d)}<span>${rs(s.byDay[d])}</span></h4><ul class="rows">${groups[d].sort((a, b) => b.at - a.at).map((e) => `<li class="row"><button class="body" data-edit="${esc(e.id)}">${badge(e.cat)}<span class="what">${esc(e.note || e.cat)}<small>${esc(e.cat)}${e.by ? `, added by ${esc(e.by)}` : ''}</small></span><span class="amt">${rs(e.amount)}</span></button></li>`).join('')}</ul>`).join('') : '<p class="empty">No expenses yet. Add the first one and the budget updates.</p>'}
       <p class="muted">Bookings already count towards the totals, so don’t add them here too.</p></section>`;
   },
   plan(s) {
@@ -116,15 +134,16 @@ function render() {
   const { user, trip } = state;
   const status = !synced ? 'This phone only' : !user ? '' : !navigator.onLine ? 'Offline' : state.error ? 'Not synced' : state.waiting ? 'Syncing' : 'Synced';
   $('#top').innerHTML = `<div><h1>Kashmir</h1><p>${fmt(trip.start, { day: 'numeric', month: 'short' })} to ${fmt(trip.end, { day: 'numeric', month: 'short', year: 'numeric' })}</p></div>${status ? `<button class="status" data-account>${status}</button>` : ''}`;
-  $('#tabs').hidden = $('#add').hidden = !user;
+  $('#dock').hidden = !user;
   if (!user) {
     $('#view').innerHTML = user === undefined
       ? `<p class="empty">${state.error ? esc(state.error) : 'Opening your trip…'}</p>`
       : `<section class="gate"><h2>Your trip, on both phones</h2><p>Sign in with the Google account that’s on this trip.</p>${state.error ? `<p class="late">${esc(state.error)}</p>` : ''}<button class="main" data-signin>Sign in with Google</button></section>`;
     return;
   }
-  $('#tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-go="${k}" ${k === state.tab ? 'aria-current="page"' : ''}>${v}</button>`).join('');
-  $('#add').textContent = ADD[state.tab][1];
+  $('#tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-go="${k}" ${k === state.tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${v}</span></button>`).join('');
+  $('#add').innerHTML = icon('add');
+  $('#add').setAttribute('aria-label', ADD[state.tab][1]);
   $('#view').innerHTML = (state.error ? `<p class="alert">${esc(state.error)}</p>` : '') + views[state.tab](sums(trip, state.items, isoLocal()));
 }
 
@@ -134,16 +153,16 @@ const catPick = (v) => chips('Category', 'cat', Object.keys(state.trip.cats).map
 const money = 'inputmode="decimal" min="0" step="any"';
 
 const forms = {
-  expense: (i) => field('Amount (₹)', 'amount', 'number', i.amount, `${money} required`) + catPick(i.cat || 'Food') + field('What for', 'note', 'text', i.note, 'maxlength="120"') + field('Date', 'date', 'date', i.date || isoLocal(), 'required'),
+  expense: (i) => field('Amount (₹)', 'amount', 'number', i.amount, `${money} required`) + catPick(i.cat || 'Food') + field('What for', 'note', 'text', i.note, 'maxlength="120"') + field('Date', 'date', 'date', i.date || isoLocal(), 'required') + `<div class="chips quick"><button type="button" data-date="${isoLocal()}">Today</button><button type="button" data-date="${isoLocal(new Date(Date.now() - 864e5))}">Yesterday</button></div>`,
   plan: (i) => field('What', 'title', 'text', i.title, 'required maxlength="120"') + `<div class="two">${field('Date', 'date', 'date', i.date || state.day, 'required')}${field('Time', 'time', 'time', i.time)}</div>` + field('Place, for the map link', 'place', 'text', i.place) + field('Notes', 'note', 'text', i.note),
-  booking: (i) => field('What', 'title', 'text', i.title, 'required maxlength="120" placeholder="Flight, houseboat, cab"') + catPick(i.cat || 'Stay') + `<div class="two">${field('Total cost (₹)', 'amount', 'number', i.amount, `${money} required`)}${field('Paid so far (₹)', 'paid', 'number', i.paid ?? 0, money)}</div><div class="two">${field('From', 'date', 'date', i.date || state.trip.start, 'required')}${field('To', 'until', 'date', i.until)}</div><div class="two">${field('Time', 'time', 'time', i.time)}${field('Balance due on', 'dueOn', 'date', i.dueOn)}</div>` + field('Confirmation number', 'ref', 'text', i.ref) + field('Place, for the map link', 'place', 'text', i.place),
+  booking: (i) => field('What', 'title', 'text', i.title, 'required maxlength="120" placeholder="Flight, houseboat, cab"') + catPick(i.cat || 'Stay') + `<div class="two">${field('Total cost (₹)', 'amount', 'number', i.amount, `${money} required`)}${field('Paid so far (₹)', 'paid', 'number', i.paid ?? 0, money)}</div><div class="two">${field('From', 'date', 'date', i.date || state.trip.start, 'required')}${field('To', 'until', 'date', i.until)}</div><details ${i.time || i.dueOn || i.ref || i.place ? 'open' : ''}><summary>More details</summary><div class="two">${field('Time', 'time', 'time', i.time)}${field('Balance due on', 'dueOn', 'date', i.dueOn)}</div>` + field('Confirmation number', 'ref', 'text', i.ref) + field('Place, for the map link', 'place', 'text', i.place) + '</details>',
   task: (i) => field('Item', 'title', 'text', i.title, 'required maxlength="160"') + chips('List', 'list', [['pack', 'Packing'], ['todo', 'To do']], i.list || 'pack') + field('Who', 'who', 'text', i.who, 'placeholder="Optional"'),
 };
 const NAMES = { expense: 'expense', plan: 'plan', booking: 'booking', task: 'item' };
 
-function openSheet(title, body, onSave, onDelete) {
+function openSheet(title, body, onSave, onDelete, kind = '') {
   const d = $('#sheet');
-  d.innerHTML = `<form method="dialog"><h2>${title}</h2>${body}<p class="late" id="formerr" role="alert"></p><div class="acts">${onDelete ? '<button type="button" class="del" data-del>Delete</button>' : ''}<button type="button" class="second" data-close>${onSave ? 'Cancel' : 'Close'}</button>${onSave ? '<button class="main">Save</button>' : ''}</div></form>`;
+  d.innerHTML = `<form method="dialog" class="${kind}"><h2 tabindex="-1" ${kind === 'adding' ? '' : 'autofocus'}>${title}</h2>${body}<div class="acts"><p class="late" id="formerr" role="alert"></p>${onDelete ? '<button type="button" class="del" data-del>Delete</button>' : ''}<button type="button" class="second" data-close>${onSave ? 'Cancel' : 'Close'}</button>${onSave ? '<button class="main">Save</button>' : ''}</div></form>`;
   const f = $('form', d);
   f.onsubmit = (e) => {
     e.preventDefault();
@@ -152,6 +171,8 @@ function openSheet(title, body, onSave, onDelete) {
   };
   $('[data-close]', d).onclick = () => d.close();
   if (onDelete) $('[data-del]', d).onclick = () => { d.close(); onDelete(); };
+  d.querySelectorAll('[data-date]').forEach((b) => { b.onclick = () => { f.elements.date.value = b.dataset.date; }; });
+  d.onclick = (e) => { if (e.target === d) d.close(); };
   d.showModal();
 }
 
@@ -172,7 +193,7 @@ function edit(type, item) {
   }, item && (() => {
     store.remove(id);
     toast('Deleted', () => store.put(id, old));
-  }));
+  }), item ? '' : 'adding');
 }
 
 function editBudget() {
@@ -232,6 +253,16 @@ document.addEventListener('change', (e) => {
   const { id, ...t } = item;
   store.put(id, { ...t, done: e.target.checked });
 });
+// On Plan, swipe sideways to change day.
+let touch;
+$('#view').addEventListener('touchstart', (e) => { touch = e.touches.length === 1 && !e.target.closest('.strip') ? e.touches[0] : null; }, { passive: true });
+$('#view').addEventListener('touchend', (e) => {
+  if (!touch || state.tab !== 'plan') return;
+  const dx = e.changedTouches[0].clientX - touch.clientX, dy = e.changedTouches[0].clientY - touch.clientY;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const days = tripDays(state.trip), next = days[days.indexOf(state.day) - Math.sign(dx)];
+  if (next) { state.day = next; render(); }
+}, { passive: true });
 addEventListener('online', render);
 addEventListener('offline', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
